@@ -9721,7 +9721,10 @@ if(typeof apprInit!=='undefined') window.apprInit = apprInit;
     let late = 0;        // 이미 지난 달인데 미완료
     let soon = 0;        // 이번 달인데 미완료
     
-    const curMonth = getCurrentMonth();
+    // 선택 연도가 작년 이전이면 12개월 모두 경과(13), 내년 이후면 아직 시작 전(0)
+    const _sy = parseInt(window.__v4 && window.__v4.currentYear, 10) || new Date().getFullYear();
+    const _ry = new Date().getFullYear();
+    const curMonth = _sy < _ry ? 13 : (_sy > _ry ? 0 : new Date().getMonth() + 1);
     
     try{
       const V = window.__v4 || {};
@@ -9774,7 +9777,7 @@ if(typeof apprInit!=='undefined') window.apprInit = apprInit;
         <div class="v4p-kpi" data-tone="plan">
           <div class="label"><span class="ico"></span>${monthLabel}</div>
           <div class="value">${k.thisMonthPlan}<span class="unit">건</span></div>
-          <div class="sub">${curMonth ? curMonth+'월 등록된 점검 계획' : '계획 등록 필요'}</div>
+          <div class="sub">${curMonth ? curMonth+'월 등록된 점검 계획' : ((parseInt(window.__v4 && window.__v4.currentYear, 10) || 0) !== new Date().getFullYear() ? '올해가 아닌 연도 선택 중' : '계획 등록 필요')}</div>
         </div>
         <div class="v4p-kpi" data-tone="done">
           <div class="label"><span class="ico"></span>완료</div>
@@ -9784,7 +9787,7 @@ if(typeof apprInit!=='undefined') window.apprInit = apprInit;
         <div class="v4p-kpi" data-tone="late">
           <div class="label"><span class="ico"></span>지연</div>
           <div class="value">${k.late}<span class="unit">건</span></div>
-          <div class="sub">${k.late ? '지난 달 미완료' : '지연 없음'}</div>
+          <div class="sub">${k.late ? ((parseInt(window.__v4 && window.__v4.currentYear, 10) || 0) < new Date().getFullYear() ? '해당 연도 미완료' : '지난 달 미완료') : '지연 없음'}</div>
         </div>
         <div class="v4p-kpi" data-tone="soon">
           <div class="label"><span class="ico"></span>이번달 잔여</div>
@@ -10346,7 +10349,7 @@ if(typeof apprInit!=='undefined') window.apprInit = apprInit;
         + '<span class="v5d-dot t-' + (it.done ? 'done' : tone) + '"></span>'
         + '<span class="v5d-eq"><b>' + esc(it.eq.id) + '</b>' + esc(it.eq.name) + (it.self ? '<em>자체점검</em>' : '') + '</span>'
         + '<span class="v5d-when">' + (otherY ? (it.y + '년 ') : '') + it.m + '월 ' + wk + '</span>'
-        + (otherY ? '<span class="v5d-btn ghost" title="연도 선택에서 ' + it.y + '년으로 바꿔 등록하세요">' + it.y + '년 점검표에서 등록</span>'
+        + (otherY ? '<span class="v5d-btn ghost" style="background:#f1f5f9;color:#64748b;border-color:#e2e8f0;cursor:default" title="상단 연도 선택을 ' + it.y + '년으로 바꾼 뒤 등록하세요">' + it.y + '년 선택 후 등록</span>'
           : it.done
             ? '<button class="v5d-btn ghost" onclick="' + js + '">✓ ' + esc(it.date.substring(5).replace('-', '/')) + '</button>'
             : '<button class="v5d-btn" onclick="' + js + '">완료 등록</button>')
