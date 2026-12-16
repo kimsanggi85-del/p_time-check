@@ -10046,7 +10046,14 @@ if(typeof apprInit!=='undefined') window.apprInit = apprInit;
     return cv === 0 ? eq : eq.filter(e => e.vol === cv);
   }
   
-  function getPlanForEq(eqId){
+  function getPlanForEq(eqId, y){
+    // 다른 연도(예: 12월의 '다음달'=내년 1월) → 그 연도 계획을 직접 읽음
+    if(y && y !== getCurYearSafe()){
+      try{
+        const all = JSON.parse(localStorage.getItem('eq_plans_' + y) || '{}');
+        return (all && all[eqId]) || {};
+      }catch(_){ return {}; }
+    }
     try{
       if(window.__v4 && typeof window.__v4.getPlanFor === 'function'){
         const p = window.__v4.getPlanFor(eqId);
@@ -10064,7 +10071,11 @@ if(typeof apprInit!=='undefined') window.apprInit = apprInit;
     return {};
   }
   
-  function getChecksAll(){
+  function getChecksAll(y){
+    // 다른 연도 → 그 연도 실적만 사용 (올해 같은 월 실적이 섞이지 않도록)
+    if(y && y !== getCurYearSafe()){
+      try{ return JSON.parse(localStorage.getItem('eq_checks_' + y) || '{}') || {}; }catch(_){ return {}; }
+    }
     try{
       if(window.__v4 && window.__v4.checkData) return window.__v4.checkData;
     }catch(_){}
@@ -10104,8 +10115,8 @@ if(typeof apprInit!=='undefined') window.apprInit = apprInit;
   // return: { status: 'done'|'overdue'|'pending'|'partial'|'scheduled'|'na', label }
   // ----------------------------------------------------------
   function getMonthStatus(eqId, monthInfo, role){
-    const plan = getPlanForEq(eqId);
-    const checks = getChecksAll();
+    const plan = getPlanForEq(eqId, monthInfo.y);
+    const checks = getChecksAll(monthInfo.y);
     
     // plan 데이터 구조: { "P- 01": { "1": { "w2": "□", "w4": "" }, ... } }
     // 월 키는 문자열일 수도, 숫자일 수도 → 둘 다 시도
