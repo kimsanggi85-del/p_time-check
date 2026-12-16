@@ -10014,6 +10014,8 @@ if(typeof apprInit!=='undefined') window.apprInit = apprInit;
     }catch(_){}
     return new Date().getFullYear();
   }
+  // 오늘 기준 연도 — 현황(전월/이번달/다음달·월별 실적)은 계획표에서 보고 있는 연도와 상관없이 오늘 날짜 기준
+  function realYear(){ return new Date().getFullYear(); }
   
   function getCurVolSafe(){
     try{ if(window.__v4 && typeof window.__v4.currentVol !== 'undefined') return window.__v4.currentVol; }catch(_){}
@@ -10021,7 +10023,9 @@ if(typeof apprInit!=='undefined') window.apprInit = apprInit;
   }
   
   function getEquipList(){
-    const cy = getCurYearSafe();
+    // 현황은 오늘 연도 설비 목록 기준 (없으면 선택 연도)
+    let cy = realYear();
+    try{ if(!localStorage.getItem('eq_master_' + cy)) cy = getCurYearSafe(); }catch(_){ cy = getCurYearSafe(); }
     const cv = getCurVolSafe();
     let eq = null;
     // 1순위: localStorage 직접 조회
@@ -10101,7 +10105,7 @@ if(typeof apprInit!=='undefined') window.apprInit = apprInit;
   // ----------------------------------------------------------
   function getThreeMonths(){
     const today = new Date();
-    const cy = getCurYearSafe();
+    const cy = realYear();
     const cm = today.getMonth() + 1;
     const prev = cm === 1  ? {y: cy-1, m: 12, label:'전월'} : {y: cy, m: cm-1, label:'전월'};
     const cur  = {y: cy, m: cm, label:'이번달'};
@@ -10178,8 +10182,8 @@ if(typeof apprInit!=='undefined') window.apprInit = apprInit;
       let partialEquips = 0;  // 일부만 완료
       
       for(const eq of list){
-        const plan = getPlanForEq(eq.id);
-        const checks = getChecksAll();
+        const plan = getPlanForEq(eq.id, realYear());
+        const checks = getChecksAll(realYear());
         const monthPlan = plan[m] || plan[String(m)] || {};
         const plannedWeeks = [];
         for(const w in monthPlan){
@@ -10317,15 +10321,16 @@ if(typeof apprInit!=='undefined') window.apprInit = apprInit;
     const checks = getChecksAll();
     function weekItems(mi){
       const out = [];
+      const ck = getChecksAll(mi.y);
       for(const eq of list){
-        const mp = getPlanForEq(eq.id);
+        const mp = getPlanForEq(eq.id, mi.y);
         const p = mp[mi.m] || mp[String(mi.m)] || {};
         ['w2','w4'].forEach(function(w){
           const v = p[w];
           if(!v || (typeof v === 'string' && v.trim() === '')) return;
           const k = getCheckKeyFor(eq.id, mi.m, w);
-          const cd = checks[k];
-          out.push({eq: eq, m: mi.m, w: w, self: v === '■', done: !!cd,
+          const cd = ck[k];
+          out.push({eq: eq, y: mi.y, m: mi.m, w: w, self: v === '■', done: !!cd,
             date: cd ? (typeof cd === 'string' ? cd : (cd.date || '')) : ''});
         });
       }
@@ -10335,35 +10340,37 @@ if(typeof apprInit!=='undefined') window.apprInit = apprInit;
     function todoRow(it, tone){
       const wk = it.w === 'w2' ? '2주차' : '4주차';
       const js = "toggleCheck('" + esc(it.eq.id) + "'," + it.m + ",'" + it.w + "',event)";
+      // 작년 항목(1월의 전월=작년 12월)은 여기서 등록하면 올해 체크로 저장되므로 버튼 대신 안내만 표시
+      const otherY = it.y && it.y !== getCurYearSafe();
       return '<div class="v5d-item' + (it.done ? ' is-done' : '') + '">'
         + '<span class="v5d-dot t-' + (it.done ? 'done' : tone) + '"></span>'
         + '<span class="v5d-eq"><b>' + esc(it.eq.id) + '</b>' + esc(it.eq.name) + (it.self ? '<em>자체점검</em>' : '') + '</span>'
-        + '<span class="v5d-when">' + it.m + '월 ' + wk + '</span>'
-        + (it.done
+        + '<span class="v5d-when">' + (otherY ? (it.y + '년 ') : '') + it.m + '월 ' + wk + '</span>'
+        + (otherY ? '<span class="v5d-btn ghost" title="연도 선택에서 ' + it.y + '년으로 바꿔 등록하세요">' + it.y + '년 점검표에서 등록</span>'
+          : it.done
             ? '<button class="v5d-btn ghost" onclick="' + js + '">✓ ' + esc(it.date.substring(5).replace('-', '/')) + '</button>'
             : '<button class="v5d-btn" onclick="' + js + '">완료 등록</button>')
         + '</div>';
     }
-    // 같은 해 데이터만 표시 (전월이 작년이면 제외)
-    const cy = getCurYearSafe();
-    const prevItems = months.prev.y === cy ? weekItems(months.prev).filter(function(i){ return !i.done; }) : [];
+    // 전월·다음달이 다른 연도면 그 연도 계획·실적으로 표시 (1월의 전월=작년 12월, 12월의 다음달=내년 1월)
+    const prevItems = weekItems(months.prev).filter(function(i){ return !i.done; });
     const curAll = weekItems(months.cur);
     const curTodo = curAll.filter(function(i){ return !i.done; });
     const curDone = curAll.filter(function(i){ return i.done; });
-    const nextItems = months.next.y === cy ? weekItems(months.next) : [];
+    const nextItems = weekItems(months.next);
     const yearLate = monthlyStats.reduce(function(a, s){ return a + (s.isFuture || s.isNow ? 0 : s.late); }, 0);
 
     let todo = '';
-    todo += '<div class="v5d-group"><div class="v5d-gh"><span class="v5d-dot t-late"></span>지연 · ' + months.prev.m + '월 미실시<b>' + prevItems.length + '</b></div>'
+    todo += '<div class="v5d-group"><div class="v5d-gh"><span class="v5d-dot t-late"></span>지연 · ' + (months.prev.y !== months.cur.y ? months.prev.y + '년 ' : '') + months.prev.m + '월 미실시<b>' + prevItems.length + '</b></div>'
       + (prevItems.length ? prevItems.map(function(i){ return todoRow(i, 'late'); }).join('') : '<div class="v5d-empty">지연 없음</div>') + '</div>';
     todo += '<div class="v5d-group"><div class="v5d-gh"><span class="v5d-dot t-now"></span>이번 달 · ' + months.cur.m + '월 점검<b>' + curDone.length + '/' + curAll.length + '</b></div>'
       + (curAll.length ? curTodo.map(function(i){ return todoRow(i, 'now'); }).join('') + curDone.map(function(i){ return todoRow(i, 'now'); }).join('') : '<div class="v5d-empty">이번 달 계획 없음</div>') + '</div>';
     if(nextItems.length){
       const names = Array.from(new Set(nextItems.map(function(i){ return i.eq.id; })));
-      todo += '<div class="v5d-group"><div class="v5d-gh"><span class="v5d-dot t-next"></span>다음 달 · ' + months.next.m + '월 예정<b>' + nextItems.length + '</b></div>'
+      todo += '<div class="v5d-group"><div class="v5d-gh"><span class="v5d-dot t-next"></span>다음 달 · ' + (months.next.y !== months.cur.y ? months.next.y + '년 ' : '') + months.next.m + '월 예정<b>' + nextItems.length + '</b></div>'
         + '<div class="v5d-tags">' + names.map(function(n){ return '<span>' + esc(n) + '</span>'; }).join('') + '</div></div>';
     }
-    const lateLink = yearLate > prevItems.length
+    const lateLink = (yearLate > prevItems.length && realYear() === getCurYearSafe())
       ? '<button class="v5d-link" onclick="if(window.setPlanFilter){setPlanFilter(\'late\');var t=document.querySelector(\'#pmPlanTab .plan-sheet\');if(t)t.scrollIntoView({behavior:\'smooth\'});}">올해 지연 설비 전체 보기 →</button>'
       : '';
 
@@ -10384,7 +10391,7 @@ if(typeof apprInit!=='undefined') window.apprInit = apprInit;
     const html =
       '<div class="v4d-section v5d">'
       + '<div class="v4d-section-head">'
-      +   '<div><div class="v4d-section-title">' + months.cur.m + '월 점검 현황</div>'
+      +   '<div><div class="v4d-section-title">' + (months.cur.y !== getCurYearSafe() ? months.cur.y + '년 ' : '') + months.cur.m + '월 점검 현황' + (months.cur.y !== getCurYearSafe() ? ' <small style="font-weight:400;font-size:12px;color:#64748b">(오늘 기준 · 아래 계획표는 ' + getCurYearSafe() + '년)</small>' : '') + '</div>'
       +     '<div class="v4d-section-sub">할 일을 바로 처리하고, 월별 실적을 한눈에 확인하세요</div></div>'
       +   '<div class="v4d-summary">'
       +     '<span class="v4d-summary-item"><span class="label">설비</span> <span class="num">' + stats.total + '</span></span>'
