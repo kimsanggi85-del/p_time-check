@@ -1553,7 +1553,7 @@ body{font-family:'Pretendard','Apple SD Gothic Neo','Noto Sans KR',sans-serif;ba
         <button class="nav-burger" type="button" onclick="toggleNav(true)" aria-label="메뉴 열기"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
         <span class="app-logo">TJ</span>
         <span class="app-name">설비보전관리</span>
-        <span class="rev-badge" title="리비전 v3.9">v3.9</span>
+        <span class="rev-badge" title="리비전 v4.0">v4.0</span>
         <span class="nav-cur" id="navCur"></span>
       </h2>
       <div class="subtitle">(주)태진다이텍 · 프레스 설비 보전 · 정기점검 · 법정 안전검사</div>
@@ -2598,6 +2598,7 @@ async function _bootstrapSync(){
   const ok = await initialDownload();
   // 다운로드 성공했다면 화면을 최신 데이터로 재렌더 (경쟁 조건 방어)
   if(ok){
+    try{ if(typeof window.autoEnsureYears==='function') window.autoEnsureYears(); }catch(e){console.warn('[연도 자동생성]', e);}
     try{
       if(typeof window.reloadYearData==='function') window.reloadYearData();
       if(typeof window.renderYearSelect==='function') window.renderYearSelect();
@@ -5143,6 +5144,58 @@ function autoGenPlan(){
   alert(`✅ 자동생성 완료\n• 표준주기 적용: ${nRule}칸\n• 전년도 패턴 복사: ${nCopy}칸`);
 }
 window.autoGenPlan = autoGenPlan;
+
+// [v4.0] 연도 자동 전환 — 해가 바뀌면 올해 계획표를 자동 생성 (12월부터는 내년 계획도 미리 생성)
+//   · 설비목록: 직전 연도 복사 / 월별계획: 직전 연도 계획 복사 + 표준주기(AUTO_PLAN_RULES) 보완
+//   · 이미 있는 연도 데이터(서버 포함)는 덮어쓰지 않고 연도 목록에만 추가
+//   · 서버 다운로드가 끝난 뒤에만 실행 (_bootstrapSync) → 다른 PC 데이터를 빈 값으로 덮어쓰지 않음
+function autoEnsureYears(){
+  const now = new Date(), Y = now.getFullYear();
+  const targets = [Y]; if(now.getMonth()===11) targets.push(Y+1);
+  const years = getYears().map(Number);
+  const created = [], copied = [];
+  targets.forEach(t=>{
+    if(years.includes(t)) return;
+    const src = years.filter(y=>y<t).sort((a,b)=>b-a)[0];
+    if(!getEquip(t).length && src) setEquip(t, JSON.parse(JSON.stringify(getEquip(src))));
+    if(!Object.keys(getPlan(t)).length){
+      const plan = src ? JSON.parse(JSON.stringify(getPlan(src))) : {};
+      getEquip(t).forEach(e=>{
+        const rule = AUTO_PLAN_RULES[e.id];
+        if(!rule) return;
+        if(!plan[e.id]) plan[e.id] = {};
+        rule.months.forEach(m=>{
+          if(!plan[e.id][m]) plan[e.id][m] = {w2:'',w4:''};
+          if(plan[e.id][m].w2!=='□' && plan[e.id][m].w4!=='□') plan[e.id][m][rule.week]='□';
+        });
+      });
+      setPlan(t, plan); copied.push(t);
+    }
+    if(localStorage.getItem(LS.CHECK(t))===null) setChecks(t, {});
+    if(localStorage.getItem(LS.NOTES(t))===null) setNotes(t, '');
+    years.push(t); created.push(t);
+  });
+  if(created.length) setYears(years);
+  // 해가 바뀌었는데 화면이 지난 연도에 머물러 있으면 올해로 전환
+  let switched = false;
+  if(getCurYear() < Y && years.includes(Y)){ setCurYear(Y); currentYear = Y; switched = true; }
+  try{ const cy = parseInt(localStorage.getItem('cur_year_chk')||'0'); if(cy && cy < Y && years.includes(Y)) localStorage.setItem('cur_year_chk', String(Y)); }catch(e){}
+  if(created.length || switched){
+    reloadYearData();
+    try{ renderYearSelect(); updatePageTitle(); if(window.__pmPlanInited && currentMainTab==='plan') renderVolTabs(); }catch(e){}
+    try{ if(typeof renderChkYearSelect==='function') renderChkYearSelect(); }catch(e){}
+    const msg = (created.length ? `📅 ${created.join(', ')}년 설비 보전계획표를 자동 등록했습니다` + (copied.length ? ` (${copied.join(', ')}년: 직전 연도 계획 복사)` : '') : '')
+              + (switched ? `${created.length?' · ':''}📅 ${Y}년 계획표로 전환했습니다` : '');
+    try{
+      const el = document.createElement('div');
+      el.textContent = msg;
+      el.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1e3a8a;color:#fff;padding:12px 20px;border-radius:10px;font-size:14px;font-weight:600;z-index:99999;box-shadow:0 4px 16px rgba(0,0,0,.3)';
+      document.body.appendChild(el); setTimeout(()=>el.remove(), 7000);
+    }catch(e){}
+  }
+  return created;
+}
+window.autoEnsureYears = autoEnsureYears;
 
 function copyYearData(){
   const years = getYears().filter(y=>y!==currentYear);
